@@ -9,8 +9,9 @@
   const solid = (g, geo) => { const m = new THREE.Mesh(geo, PROP); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
   function many(g, geo, list, place) {
     if (!list.length) return;
-    const m = new THREE.InstancedMesh(geo, PROP, list.length), d = new THREE.Object3D();
+    const plant = geo.userData.tree, set = [], m = plant ? { setMatrixAt: (i, mx) => set.push(mx.clone()) } : new THREE.InstancedMesh(geo, PROP, list.length), d = new THREE.Object3D();
     list.forEach((p, i) => { d.position.set(p[0], y0(p[0], p[1]), p[1]); d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); if (place) place(d, p, i); d.updateMatrix(); m.setMatrixAt(i, d.matrix); });
+    if (plant) { FOREST.add(g, plant, set); return; }
     m.frustumCulled = false; m.receiveShadow = true; g.add(m);
   }
   const at = (a, far) => { const l = pts(a); const c = l.reduce((s, p) => [s[0] + p[0] / l.length, s[1] + p[1] / l.length], [0, 0]); return [group(c[0], c[1], far), l, c]; };
@@ -218,9 +219,9 @@
 
   /* dune shrubs on the sand */
   if (S.dunes) {
-    const l = pts(S.dunes), shrub = merge([[Ico(.9, .6), 0x6f7f45, 0, .35], [Ico(.6, .7), 0x8b9457, .8, .3, .3], [Ico(.5, .9), 0xa99c6a, -.6, .3, -.4]]);
+    const l = pts(S.dunes);
     const cells = new Map(); for (const p of l) { const k = Math.floor(p[0] / 600) + ',' + Math.floor(p[1] / 600); (cells.get(k) || cells.set(k, []).get(k)).push(p); }
-    for (const list of cells.values()) many(group(list[0][0], list[0][1], 750), shrub, list, (d, p, i) => { d.rotation.y = i; d.scale.setScalar(.7 + (i % 5) * .2); });
+    for (const list of cells.values()) many(group(list[0][0], list[0][1], 750), PROTO.scrub, list, (d, p, i) => { d.rotation.y = i; d.scale.setScalar(.7 + (i % 5) * .2); });
   }
 
   /* BIG Fashion roof signs */
@@ -230,6 +231,7 @@
     for (const s of [1, -1]) label(g, 'BIG', 'FASHION', 10, 5.2, p[0], y + 24, p[1] + s * .46, s > 0 ? 0 : Math.PI, '#2b2d31', '#e8383f');
   }
 
+  window.PLACE_KIT = { S, pts, y0, group, solid, many, label, strut, outline, facing, surface };
   const cull = () => { for (const o of groups) o.g.visible = Math.hypot(camera.position.x - o.x, camera.position.z - o.z) < o.far; requestAnimationFrame(cull); };
   cull();
 })();

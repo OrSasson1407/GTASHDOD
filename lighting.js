@@ -8,7 +8,8 @@ const dayOfYear = Math.floor((today - new Date(today.getFullYear(), 0, 0)) / 864
 const DECL = -23.44 * Math.PI / 180 * Math.cos(2 * Math.PI * (dayOfYear + 10) / 365);
 const UTC_OFFSET = today.getMonth() >= 3 && today.getMonth() <= 9 ? 3 : 2; // Israel summer / winter time
 const SPEEDS = [{ name: 'רגיל', perSecond: 1 / 60 }, { name: 'מהיר', perSecond: 1 / 4 }, { name: 'עצור', perSecond: 0 }];
-let clock = 10, speed = 0, isNight = false;
+let clock = 9.2, // a low morning sun
+   speed = 0, isNight = false;
 
 function sunDirection(hours, out) {
   const H = (hours - UTC_OFFSET + LON / 15 - 12) * Math.PI / 12;
@@ -63,7 +64,7 @@ function setEnvironment(env) {
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const sunVec = new THREE.Vector3(), moonVec = new THREE.Vector3(.35, .8, .45).normalize(), tmp = new THREE.Color();
-const warm = new THREE.Color(0xff9a4a), white = new THREE.Color(0xfff1da), moon = new THREE.Color(0x9fb6ff);
+const warm = new THREE.Color(0xff9a4a), white = new THREE.Color(0xffe0b4), moon = new THREE.Color(0x9fb6ff);
 let darkness = 0; // 0 in daylight, 1 when the lamps are fully on
 
 function applySky() {
@@ -93,7 +94,7 @@ function applySky() {
     sun.intensity = .5 * smooth(-3, -9, alt);
   }
   // night keeps a blue fill light, so streets never go black
-  hemi.color.setHex(0x8fa6e0).lerp(tmp.setHex(0xcfe3ff), day);
+  hemi.color.setHex(0x8fa6e0).lerp(tmp.setHex(0xe2e8ee), day);
   hemi.groundColor.setHex(0x55506a).lerp(tmp.setHex(0x8a7a60), day);
   hemi.intensity = .48 - .13 * day;
   renderer.toneMappingExposure = .95 - .13 * day;
@@ -176,8 +177,8 @@ function vehicleLights(group) { // group.userData holds the lamp materials made 
 function updateVehicleLights(vehicles, player, braking) {
   for (const v of vehicles) {
     const u = v.mesh.userData;
-    for (const m of u.head) m.emissiveIntensity = darkness * 1.6;
-    for (const m of u.tail) m.emissiveIntensity = v === player && braking ? 2.2 : darkness * .7;
+    for (const m of u.head) m.emissiveIntensity = .5 + darkness * 1.6;
+    for (const m of u.tail) m.emissiveIntensity = v === player && braking ? 2.6 : .8 + darkness * .5;
   }
   headlight.visible = darkness > .02 && quality > 0;
   headlight.intensity = darkness * 2.4;
@@ -191,12 +192,17 @@ const setNight = night => setTime(night ? 23 : 12);
 function nextSpeed() { speed = (speed + 1) % SPEEDS.length; return SPEEDS[speed].name; }
 const clockText = () => String(clock | 0).padStart(2, '0') + ':' + String((clock % 1) * 60 | 0).padStart(2, '0');
 let skyTimer = 0;
+const snapM = new THREE.Matrix4(), snapQ = new THREE.Quaternion(), snapI = new THREE.Quaternion(), snapV = new THREE.Vector3(), ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 function updateLighting(dt, p) {
   clock = (clock + dt * SPEEDS[speed].perSecond) % 24;
   if ((skyTimer -= dt) <= 0) { skyTimer = .1; applySky(); }
   const y = p.y || 0;
-  sun.position.set(p.x, y, p.z).addScaledVector(SUN_DIR, 400);
-  sun.target.position.set(p.x, y, p.z);
+  // move the shadow area in whole shadow-map pixels, so edges do not crawl while driving
+  const texel = 180 / sun.shadow.mapSize.x;
+  snapQ.setFromRotationMatrix(snapM.lookAt(SUN_DIR, ORIGIN, UP)); snapV.set(p.x, y, p.z).applyQuaternion(snapI.copy(snapQ).conjugate());
+  snapV.x = Math.round(snapV.x / texel) * texel; snapV.y = Math.round(snapV.y / texel) * texel; snapV.applyQuaternion(snapQ);
+  sun.position.copy(snapV).addScaledVector(SUN_DIR, 400);
+  sun.target.position.copy(snapV);
   skyDome.position.copy(camera.position);
   skyDome.scale.setScalar(camera.far * .9);
   placeRealLamps(dt, p);

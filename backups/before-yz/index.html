@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>אשדוד - עולם פתוח</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;font-family:Segoe UI,Arial,sans-serif;background:#87b9e8;color:#fff;user-select:none;touch-action:none}
+canvas{display:block}
+.box{position:fixed;background:#0b1622cc;border-radius:12px;padding:10px 14px}
+#stats{top:12px;right:12px;min-width:170px;line-height:1.6}
+#mission{top:12px;left:50%;transform:translateX(-50%);text-align:center;max-width:46vw}
+#street{bottom:14px;left:50%;transform:translateX(-50%);font-size:18px;white-space:nowrap}
+#speed{bottom:14px;right:14px;font-size:30px;font-weight:700;direction:ltr}
+#mini{position:fixed;left:12px;bottom:12px;width:220px;height:220px;border-radius:50%;border:3px solid #fff8;cursor:pointer}
+#help{top:12px;left:12px;font-size:13px;line-height:1.7}
+#bigmap{position:fixed;inset:0;background:#0b1622f2;display:none;z-index:5}
+#bigmap canvas{width:100%;height:100%;cursor:crosshair}
+#bigmap p{position:absolute;top:10px;width:100%;text-align:center}
+#start{position:fixed;inset:0;background:#0b1622e6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9;text-align:center;padding:20px}
+#start h1{font-size:44px}
+button:disabled{opacity:.6;cursor:wait}
+button{font:inherit;font-size:20px;padding:12px 40px;border:0;border-radius:30px;background:#ffb627;color:#222;cursor:pointer;font-weight:700}
+#toast{position:fixed;top:30%;width:100%;text-align:center;font-size:30px;font-weight:700;text-shadow:0 2px 8px #000;pointer-events:none;opacity:0;transition:opacity .3s}
+#credit{position:fixed;bottom:2px;left:244px;font-size:11px;text-shadow:0 1px 3px #000;direction:ltr}
+#credit a{color:#fff}
+#touch{display:none}
+#touch button{position:fixed;width:64px;height:64px;padding:0;background:#ffffffa0}
+@media (pointer:coarse){#touch{display:block}#help,#street{display:none}#mini{top:120px;bottom:auto;width:130px;height:130px}#credit{left:8px}}
+</style>
+</head>
+<body>
+<div id="stats" class="box"></div>
+<div id="mission" class="box"></div>
+<div id="help" class="box">
+<b>W A S D / חצים</b> — נהיגה והליכה<br>
+<b>רווח</b> — בלם יד · <b>Shift</b> — ריצה/טורבו<br>
+<b>F</b> — כניסה/יציאה מהרכב<br>
+<b>M</b> — מפה (לחיצה = טלפורט)<br>
+<b>C</b> — מצלמה · <b>N</b> — יום/לילה · <b>T</b> — קצב זמן<br>
+<b>R</b> — חזרה לכביש · <b>G</b> — איכות
+</div>
+<div id="speed" class="box"></div>
+<div id="street" class="box"></div>
+<canvas id="mini" width="220" height="220"></canvas>
+<div id="bigmap"><canvas></canvas><p>לחצו על המפה כדי להשתגר · M לסגירה</p></div>
+<div id="toast"></div>
+<div id="credit">Textures: Poly Haven (CC0) · Buildings & places: Overture Maps (Microsoft ML, ODbL / CDLA) · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a> (ODbL)</div>
+<div id="touch">
+<button data-k="KeyW" style="right:90px;bottom:160px">▲</button>
+<button data-k="KeyS" style="right:90px;bottom:80px">▼</button>
+<button data-k="KeyD" style="left:20px;bottom:90px">▶</button>
+<button data-k="KeyA" style="left:100px;bottom:90px">◀</button>
+<button data-k="KeyF" style="right:12px;bottom:240px">F</button>
+<button data-k="KeyM" style="right:90px;bottom:240px">M</button>
+</div>
+<div id="start">
+<h1>אשדוד — עולם פתוח</h1>
+<p>הרחובות והבניינים האמיתיים של העיר, מתוך OpenStreetMap.<br>בצעו משלוחים, אספו מטבעות וגלו מקומות.</p>
+<button id="go">התחל לשחק</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="map-data.js"></script>
+<script src="textures.js"></script>
+<script>
+// decode the photo textures first, then build the city
+(async () => {
+  const go = document.getElementById('go');
+  go.disabled = true; go.textContent = 'טוען את העיר…';
+  window.IMG = {};
+  await Promise.all(Object.entries(window.PHOTO).flatMap(([name, maps]) => Object.entries(maps).map(([key, src]) => {
+    const img = new Image(); img.src = src;
+    (window.IMG[name] = window.IMG[name] || {})[key] = img;
+    return img.decode();
+  })));
+  for (const src of ['world.js', 'detail.js', 'streets.js', 'lighting.js', 'surfaces.js', 'traffic.js', 'landmarks.js', 'places.js', 'stadiums.js', 'beach.js', 'hotels.js', 'promenade.js', 'public.js', 'metzuda.js', 'sportscar.js', 'game.js']) await new Promise((ok, fail) => {
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.body.append(s);
+  });
+  while (!window.__game.ready()) await new Promise(ok => setTimeout(ok, 100));
+  go.disabled = false; go.textContent = 'התחל לשחק';
+})().catch(err => { console.error('load failed', err && (err.stack || err.message || err.type || err)); document.getElementById('go').textContent = 'הטעינה נכשלה, רעננו את הדף'; });
+</script>
+</body>
+</html>

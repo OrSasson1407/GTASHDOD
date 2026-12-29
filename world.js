@@ -24,7 +24,8 @@ addEventListener('resize', () => {
 
 /* ---------- sky, sun, reflections ---------- */
 const lin = hex => new THREE.Color(hex).convertSRGBToLinear();
-function makeEnv(top, horizon, ground) {
+/* sky above, a ring of city buildings around the horizon, pavement below: this is what metal and glass reflect */
+function makeEnv(top, horizon, ground, city = 1) {
   const s = new THREE.Scene();
   const g = new THREE.SphereGeometry(100, 32, 24);
   const col = [], p = g.attributes.position, c = new THREE.Color();
@@ -35,19 +36,25 @@ function makeEnv(top, horizon, ground) {
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const walls = [0xf0e8d8, 0xd9c7a4, 0xb9b4a8, 0x6f8ea6, 0xe8e2d4, 0xa58f72, 0x8c949a, 0xcfa582], light = lin(horizon);
+  for (let i = 0; i < 46; i++) {
+    const h1 = Math.abs(Math.sin(i * 12.99) * 437.5) % 1, h2 = Math.abs(Math.sin(i * 78.2) * 157.3) % 1, a = i / 46 * Math.PI * 2, hh = 7 + h1 * h1 * 26;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(6 + h2 * 5, hh, 5), new THREE.MeshBasicMaterial({ color: lin(walls[i % 8]).multiply(light).multiplyScalar(city * (.45 + .4 * h2)) }));
+    m.position.set(Math.cos(a) * 72, hh / 2 - 3, Math.sin(a) * 72); m.lookAt(0, hh / 2 - 3, 0); s.add(m);
+  }
   const pm = new THREE.PMREMGenerator(renderer);
   const tex = pm.fromScene(s).texture;
   pm.dispose();
   return tex;
 }
-const ENV = { day: makeEnv(0x3f7fd0, 0xcfe3f5, 0x8d7f66), night: makeEnv(0x050a1c, 0x1c2a4a, 0x0a0a0c) };
-const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x8a7a60, .35);
+const ENV = { day: makeEnv(0x86abd8, 0xf7f3ea, 0x918c82), night: makeEnv(0x050a1c, 0x1c2a4a, 0x0a0a0c) };
+const hemi = new THREE.HemisphereLight(0xe2e8ee, 0x8a7a60, .35);
 const sun = new THREE.DirectionalLight(0xffefd5, 2.2);
 const SUN_DIR = new THREE.Vector3(-.55, .75, .38).normalize();
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 900 });
-sun.shadow.bias = -.0004; sun.shadow.normalBias = .6;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 900 });
+sun.shadow.bias = -.0003; sun.shadow.normalBias = .09; sun.shadow.radius = 2.2; // sharp enough for the car, soft at the edge
 scene.add(hemi, sun, sun.target);
 scene.fog = new THREE.Fog(0xcfe3f5, 600, 1900);
 
@@ -154,7 +161,8 @@ function facade(o) {
     s.rect(x - 5, y - 5, o.ww + 10, o.wh + 10, o.frame, .75, .5);
     const g = s.C.createLinearGradient(x, y, x + o.ww, y + o.wh);
     g.addColorStop(0, o.glass[0]); g.addColorStop(1, o.glass[1]);
-    s.rect(x, y, o.ww, o.wh, g, .25, .08, .65);
+    s.rect(x, y, o.ww, o.wh, g, .25, .08, .8);
+    s.C.fillStyle = 'rgba(176,200,220,.3)'; s.C.fillRect(x, y, o.ww, o.wh); // lighter glass mirrors more of the sky and city
     s.rect(x + o.ww / 2 - 2, y, 4, o.wh, o.frame, .5, .4);
     if (o.shutter && Math.random() < .55) {
       const sh = o.wh * rand(.25, .8);
@@ -278,16 +286,18 @@ function strip(p, q, w, ext = .3) {
   const nx = -dz / L * w / 2, nz = dx / L * w / 2, ex = dx / L * w * ext, ez = dz / L * w * ext;
   return [[p[0] - ex + nx, p[1] - ez + nz], [q[0] + ex + nx, q[1] + ez + nz], [q[0] + ex - nx, q[1] + ez - nz], [p[0] - ex - nx, p[1] - ez - nz]];
 }
+const town = (x, z) => (roadGrid.get(key(x, z)) || []).length > 2 && !coast.some(p => Math.abs(p[0] - x) < 130 && Math.abs(p[1] - z) < 130);
 function terrainTile(tx, tz) {
   const b = bucket('soil'), n = TILE_M / STEP, i0 = (tx * TILE_M - BX0) / STEP, j0 = (tz * TILE_M - BZ0) / STEP;
   const vert = (i, j) => {
     const x = BX0 + i * STEP, z = BZ0 + j * STEP;
     const nx = gridH(i - 1, j) - gridH(i + 1, j), nz = gridH(i, j - 1) - gridH(i, j + 1), L = Math.hypot(nx, 2 * STEP, nz);
-    return { p: [x, gridH(i, j), z], n: [nx / L, 2 * STEP / L, nz / L] };
+    const c = town(x, z) ? [.74, .76, .56] : [1, 1, 1]; // trodden, partly green ground between buildings, sand outside the town
+    return { p: [x, gridH(i, j), z], n: [nx / L, 2 * STEP / L, nz / L], c };
   };
   const push = (...vs) => {
     if (vs.every(v => v.p[1] < 0)) return; // under the sea
-    for (const v of vs) { b.pos.push(...v.p); b.nor.push(...v.n); b.uv.push(v.p[0] / 16, v.p[2] / 16); b.col.push(1, 1, 1); }
+    for (const v of vs) { b.pos.push(...v.p); b.nor.push(...v.n); b.uv.push(v.p[0] / 16, v.p[2] / 16); b.col.push(...v.c); }
   };
   for (let i = i0; i < i0 + n; i++) for (let j = j0; j < j0 + n; j++) {
     const a = vert(i, j), c = vert(i + 1, j), d = vert(i + 1, j + 1), e = vert(i, j + 1);
@@ -353,7 +363,7 @@ for (const [w, name, flags, f] of M.roads) {
     const p = pts[i - 1], q = pts[i], n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 100) || 1;
     for (let k = 0; k < n; k++) {
       const a = [p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n], b = [p[0] + (q[0] - p[0]) * (k + 1) / n, p[1] + (q[1] - p[1]) * (k + 1) / n];
-      content(tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)).roads.push({ a, b, w, rail, pier: flags & 16 });
+      content(tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)).roads.push({ a, b, w, rail, pier: flags & 16, name, oneway: flags & 1, cycle: flags & 64, round: flags & 32 });
     }
   }
 }
@@ -405,7 +415,7 @@ function heightFor(o) {
     for (const e of [br.pts[0], br.pts[br.pts.length - 1]])
       if (Math.abs(o.x - e[0]) < br.w / 2 + 2 && Math.abs(o.z - e[1]) < br.w / 2 + 2) { o.deck = br; return deckY(br, bridgeAt(br, o.x, o.z).s); }
   }
-  return surfaceY(o.x, o.z) + .12;
+  return Math.max(surfaceY(o.x, o.z) + .12, window.WALK ? WALK(o.x, o.z) + .04 : 0); // the seafront walk is raised, see promenade.js
 }
 const DARK = lin(0x55585c), STEEL = lin(0x7d848a), BALLAST = lin(0x8a7f70), LEAF = lin(0x3f7a33), BARK = lin(0x6b4a2f);
 const RED = lin(0xd02a20), AMBER = lin(0xe8a514), GREEN = lin(0x23a84a), BLUE = lin(0x1f5fbf);
@@ -421,10 +431,12 @@ function buildBridge(br) {
   for (let k = 0; k < n; k++) {
     const a = at(br.len * k / n), b = at(br.len * (k + 1) / n), h = br.w / 2;
     const P = (c, side, dy) => [c.x + c.nx * side, c.y + dy, c.z + c.nz * side];
-    quad3(bucket(br.rail ? 'white' : 'asphalt'), P(a, -h, 0), P(b, -h, 0), P(b, h, 0), P(a, h, 0), [0, 1, 0], 6, br.rail ? BALLAST : WHITE);
+    if (br.rail) quad3(bucket('white'), P(a, -h, 0), P(b, -h, 0), P(b, h, 0), P(a, h, 0), [0, 1, 0], 6, BALLAST);
+    else { const v = [P(a, -h, 0), P(b, -h, 0), P(b, h, 0), P(a, h, 0)], t = v.map(p => [p[0] / 6, p[2] / 6]), k = bucket('asphalt'); tri(k, v[0], v[1], v[2], t[0], t[1], t[2], [0, 1, 0]); tri(k, v[0], v[2], v[3], t[0], t[2], t[3], [0, 1, 0]); }
     quad3(bucket('concrete'), P(a, -h, -.9), P(b, -h, -.9), P(b, h, -.9), P(a, h, -.9), [0, -1, 0], 6);
     for (const side of [-h, h]) {
       const s = Math.sign(side);
+      if (!br.rail) { barrier(P, a, b, side, br.len * k / n, br.len * (k + 1) / n); continue; }
       quad3(bucket('concrete'), P(a, side, -.9), P(b, side, -.9), P(b, side, br.rail ? .2 : 1), P(a, side, br.rail ? .2 : 1), [a.nx * s, 0, a.nz * s], 3);
     }
     if (k % 4 === 2 && a.y - surfaceY(a.x, a.z) > 2.5) block(bucket('concrete'), a.x, a.z, a.nz, -a.nx, 1.2, br.w * .7, surfaceY(a.x, a.z) - .5, a.y - .9);
@@ -432,7 +444,7 @@ function buildBridge(br) {
 }
 
 /* ---------- one tile ---------- */
-const TINTS = [0xffffff, 0xfff6e8, 0xfaf0e0, 0xffffff, 0xf9f1e8, 0xf2f4f5, 0xfcebdc].map(lin);
+const TINTS = [0xffffff, 0xfff6e8, 0xf3e3c8, 0xffffff, 0xf0dccb, 0xe4e8ea, 0xfad9bd, 0xe9dfd0].map(lin);
 function hash(n) { const s = Math.sin(n * 91.7) * 43758.5; return s - Math.floor(s); }
 
 function building([h, f, cat, name, inner], lod, signs, wallKeys) {
@@ -444,23 +456,24 @@ function building([h, f, cat, name, inner], lod, signs, wallKeys) {
   for (const p of pts) { cx += p[0] / pts.length; cz += p[1] / pts.length; const y = surfaceY(p[0], p[1]); lo = Math.min(lo, y); hi = Math.max(hi, y); }
   const area = Math.abs(signedArea(pts)) / 2;
   const n = Math.abs(Math.round(cx * 7 + cz * 13));
-  const styles = FACADES[cat], mat = styles[n % styles.length];
-  const tint = cat === 3 ? GLASS_TINTS[n % GLASS_TINTS.length] : cat >= 7 ? WHITE : TINTS[(n >> 2) % TINTS.length];
+  const Q = KIT[cat], styles = FACADES[cat], mat = styles[n % styles.length]; // Q: the look of a quarter, see city.js
+  const tint = Q ? Q.tints[(n >> 2) % Q.tints.length] : cat === 3 ? GLASS_TINTS[n % GLASS_TINTS.length] : cat >= 7 ? WHITE : cat === 1 ? HOUSE_TINTS[(n >> 1) % HOUSE_TINTS.length] : TINTS[(n >> 2) % TINTS.length];
   const top = hi + h, base = lo - .4;
   const edges = [];
   for (const r of [pts, ...holes]) r.forEach((p, i) => {
     const q = r[(i + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     edges.push({ p, q, L, tx: (q[0] - p[0]) / L, tz: (q[1] - p[1]) / L, nx: -(q[1] - p[1]) / L, nz: (q[0] - p[0]) / L });
   });
-  const house = cat === 1 && area < 260 && h < 9 && !holes.length;
+  const house = (Q ? !!Q.house && area < 900 : cat === 1 && area < 460) && h < 9 && !holes.length, style = !house ? '' : Q ? quarterRoof(Q, n, h, pts.length, area) : houseStyle(n, h, pts.length);
+  const wallTop = style === 'step' || style === 'terrace' ? top - 3 : top;
   let along = (n % 4) / 4;
-  const floorShift = (n >> 2) % 4 / 4;
+  const floorShift = house ? 0 : (n >> 2) % 4 / 4;
   for (const e of edges) {
     const { p, q, L } = e, nor = [e.nx, 0, e.nz];
     const b = bucket(mat);
-    const bays = Math.max(1, Math.round(L / 3.2)), u0 = along, u1 = along + bays / 4, v1 = (top - base) / TILE_H + floorShift;
+    const bays = Math.max(1, Math.round(L / 3.2)), u0 = along, u1 = along + bays / 4, v1 = (wallTop - base) / TILE_H + floorShift;
     along = u1;
-    const a = [p[0], base, p[1]], c = [q[0], base, q[1]], d = [q[0], top, q[1]], g = [p[0], top, p[1]];
+    const a = [p[0], base, p[1]], c = [q[0], base, q[1]], d = [q[0], wallTop, q[1]], g = [p[0], wallTop, p[1]];
     const v0 = floorShift;
     tri(b, a, c, d, [u0, v0], [u1, v0], [u1, v1], nor, tint); tri(b, a, d, g, [u0, v0], [u1, v1], [u0, v1], nor, tint);
     if (!lod) {
@@ -468,15 +481,16 @@ function building([h, f, cat, name, inner], lod, signs, wallKeys) {
       insert(walls, p, q, [p, q], wallKeys);
     }
   }
-  if (house) {
-    const b = bucket('tiles'), peak = [cx, top + Math.min(3, Math.sqrt(area) * .22), cz];
+  if (house && style !== 'hip') houseTop({ style, pts, edges, cx, cz, top, wallTop, area, n, mat, tint, lod });
+  else if (house) {
+    const over = 1 + Math.min(.06, 1.2 / Math.sqrt(area)), b = bucket('tiles'), peak = [cx, top + Math.min(3, Math.sqrt(area) * .22), cz];
     for (const e of edges) {
-      const a = [e.p[0] + e.nx * .4, top, e.p[1] + e.nz * .4], c = [e.q[0] + e.nx * .4, top, e.q[1] + e.nz * .4];
+      const a = [cx + (e.p[0] - cx) * over, top, cz + (e.p[1] - cz) * over], c = [cx + (e.q[0] - cx) * over, top, cz + (e.q[1] - cz) * over];
       const ux = c[0] - a[0], uz = c[2] - a[2], vx = peak[0] - a[0], vy = peak[1] - top, vz = peak[2] - a[2];
       let N = [-uz * vy, uz * vx - ux * vz, ux * vy];
       const len = Math.hypot(...N) || 1, s = (N[1] < 0 ? -1 : 1) / len;
       N = N.map(v => v * s);
-      tri(b, a, c, peak, [0, 0], [e.L / 3, 0], [e.L / 6, Math.hypot(vx, vy, vz) / 3], N);
+      tri(b, a, c, peak, [0, 0], [e.L / 3, 0], [e.L / 6, Math.hypot(vx, vy, vz) / 3], N, TILE_TINTS[(n >> 1) % TILE_TINTS.length]);
     }
   } else {
     const v = pts.map(p => new THREE.Vector2(p[0], p[1])), hv = holes.map(r => r.map(p => new THREE.Vector2(p[0], p[1])));
@@ -485,14 +499,16 @@ function building([h, f, cat, name, inner], lod, signs, wallKeys) {
       const [a, c, d] = face.map(i => [all[i].x, top, all[i].y]);
       tri(b, a, c, d, [a[0] / 6, a[2] / 6], [c[0] / 6, c[2] / 6], [d[0] / 6, d[2] / 6], [0, 1, 0]);
     }
-    if (!lod && cat !== 4 && cat !== 9 && area > 60 && !holes.length) for (let i = 0; i < Math.min(5, area / 90); i++) {
+    if (cat === 0 && h > 11 && area > 200 && n % 3 === 0 && !holes.length) shell(pts, cx, cz, .72, top, top + 3, mat, tint, 'roof'); // penthouse floor set back from the edge
+    if (!lod && cat !== 4 && cat !== 9 && !(Q && Q.works) && area > 60 && !holes.length) for (let i = 0; i < Math.min(5, area / 90); i++) {
       const e = edges[i % edges.length], k = .25 + hash(n + i) * .5;
       const x = e.p[0] + (cx - e.p[0]) * k, z = e.p[1] + (cz - e.p[1]) * k;
+      if (!inPolygon(x, z, pts)) continue;
       block(bucket('solar'), x, z, 1, 0, 1.6, 1.1, top + .35, top + .5);
       block(bucket('white'), x, z - .9, 1, 0, 1.3, .65, top + .5, top + 1.15);
     }
   }
-  if (!lod) decorateBuilding({ edges, cat, hi, top, h, name, n, cx, cz, area });
+  if (!lod) (Q ? decorateQuarter : decorateBuilding)({ Q, pts, edges, cat, lo, hi, top, h, name, n, cx, cz, area, house, tint });
   if (!lod && name && cat === 0) signs.push({ name, x: cx, z: cz, y: top + 5 });
 }
 
@@ -545,7 +561,7 @@ function fetchTile(k) {
 
 const loaded = new Map(); // key -> { lod, group, wallKeys, signs, x, z }
 let triangles = 0;
-const CASTERS = new Set(['plaster', 'house', 'shop', 'glass', 'metal', 'stone', 'concrete', 'white', 'tiles', 'plasterB', 'brick', 'rail', 'school', 'kinder', 'mall', 'medical', 'towerWhite', 'towerCream', 'mallSand', 'mallSlit', 'officeCream', 'stoneHome']);
+const CASTERS = new Set(['plaster', 'house', 'shop', 'glass', 'metal', 'stone', 'concrete', 'white', 'tiles', 'plasterB', 'brick', 'rail', 'school', 'kinder', 'mall', 'medical', 'barrier', 'towerWhite', 'towerCream', 'mallSand', 'mallSlit', 'officeCream', 'stoneHome']);
 function buildTile(k, lod) {
   const [tx, tz] = k.split('_').map(Number), c = tileContent.get(k), d = tileData[k];
   const signs = [], wallKeys = [];
@@ -567,6 +583,8 @@ function buildTile(k, lod) {
       roadSurface(r, lod);
       continue;
     }
+    for (const m of c.medians || []) median(m, lod);
+    for (const q of c.rounds || []) roundIsland(q, lod);
     for (const br of c.bridges) buildBridge(br);
   }
   scenery(c, lod);
@@ -619,7 +637,7 @@ function unload(k) {
     const list = walls.get(cell), i = list ? list.indexOf(item) : -1;
     if (i >= 0) list.splice(i, 1);
   }
-  for (const s of t.signs) if (s.sprite) { scene.remove(s.sprite); s.sprite.material.map.dispose(); s.sprite.material.dispose(); }
+  for (const s of t.signs) if (s.sprite) { dropSign(s.sprite); }
   loaded.delete(k);
 }
 function countTriangles() {
@@ -686,12 +704,13 @@ flatMesh(new THREE.PlaneGeometry(60000, 60000), MAT.soil, -3, 16);
 
 /* name signs above named buildings, created only when the player is near */
 function makeSign(s) {
+  if (s.street) return streetPlate(s);
   const c = canvas(512, 96), g = c.getContext('2d');
   g.fillStyle = 'rgba(11,22,34,.82)'; g.fillRect(0, 0, 512, 96);
   g.fillStyle = '#fff'; g.font = 'bold 44px Segoe UI, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'rtl';
   g.fillText(s.name, 256, 50, 490);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture(c, true), toneMapped: false }));
-  sp.scale.set(...(s.street ? [4.4, .83, 1] : [16, 3, 1])); sp.position.set(s.x, s.y, s.z); scene.add(sp);
+  sp.scale.set(16, 3, 1); sp.position.set(s.x, s.y, s.z); scene.add(sp);
   return sp;
 }
 

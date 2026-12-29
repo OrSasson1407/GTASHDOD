@@ -146,6 +146,7 @@ for e in E:
         if t.get('bridge') and t['bridge'] != 'no': flags |= 2
         if t.get('tunnel') and t['tunnel'] != 'no': flags |= 4
         if t.get('junction') == 'roundabout': flags |= 32
+        if h == 'cycleway' or t.get('bicycle') == 'designated' and WIDTH[h] == 2: flags |= 64
         road_of_way[e['id']] = (len(roads), -1 if t.get('oneway') == '-1' else 1)
         roads.append([WIDTH[h], name, flags, simp_keep(p, .5, junctions)])
         continue
@@ -268,6 +269,8 @@ for k, (x, z), name in spots:
     best['cat'] = k; best['t'] = dict(best['t'], name=name)
 
 exec(open(__file__.replace('build.py', 'places.py'), encoding='utf-8').read())
+exec(open(__file__.replace('build.py', 'streets.py'), encoding='utf-8').read())
+exec(open(__file__.replace('build.py', 'city.py'), encoding='utf-8').read())
 
 # extent of the world
 allpts = [q for r in roads for q in r[3]] + [q for b in blds for q in b['p']] + [q for r in boundary for q in r]
@@ -314,9 +317,24 @@ def elevation(x, z):
     return (px(i, j) * (1 - u) + px(i + 1, j) * u) * (1 - v) + (px(i, j + 1) * (1 - u) + px(i + 1, j + 1) * u) * v
 
 nx, nz = (x1 - x0) // STEP + 1, (z1 - z0) // STEP + 1
-H = [[elevation(x0 + i * STEP, z0 + j * STEP) for i in range(nx)] for j in range(nz)]
-for _ in range(2):   # the radar data includes some roof noise
-    H = [[sum(H[min(nz - 1, max(0, j + b))][min(nx - 1, max(0, i + a))] for a in (-1, 0, 1) for b in (-1, 0, 1)) / 9 for i in range(nx)] for j in range(nz)]
+grid_ = [x0, z0, nx, nz, STEP, Z]; saved_ = CACHE + '/ground.json'   # smoothed ground, the same in every build
+H = json.load(open(saved_)) if os.path.exists(saved_) else None
+if H and H['grid'] == grid_: H = H['H']
+else:
+    H = [[elevation(x0 + i * STEP, z0 + j * STEP) for i in range(nx)] for j in range(nz)]
+    for _ in range(2):   # the radar data includes some roof noise
+        H = [[sum(H[min(nz - 1, max(0, j + b))][min(nx - 1, max(0, i + a))] for a in (-1, 0, 1) for b in (-1, 0, 1)) / 9 for i in range(nx)] for j in range(nz)]
+    json.dump({'grid': grid_, 'H': H}, open(saved_, 'w'))
+fix_coast(H, main)   # see promenade.py
+for poly_, m_ in flats:   # stadium grounds are level
+    bx0, bx1, bz0, bz1 = min(q[0] for q in poly_) - m_, max(q[0] for q in poly_) + m_, min(q[1] for q in poly_) - m_, max(q[1] for q in poly_) + m_
+    pick_ = [(j, i) for j in range(nz) if bz0 < z0 + j * STEP < bz1 for i in range(nx) if bx0 < x0 + i * STEP < bx1
+             and (inside(x0 + i * STEP, z0 + j * STEP, poly_) or near_line(x0 + i * STEP, z0 + j * STEP, poly_ + poly_[:1], m_))]
+    if not pick_: continue   # smaller than the 25 m grid
+    mean_ = sum(H[j][i] for j, i in pick_) / len(pick_)
+    print('levelled', len(pick_), 'points, was %.1f..%.1f m' % (min(H[j][i] for j, i in pick_), max(H[j][i] for j, i in pick_)))
+    for j, i in pick_: H[j][i] = mean_
+mould(H)   # lake, amphitheatre, courts and fortress, see metzuda.py
 shore = set()   # grid points right by the water are lowered, the beach is drawn over them
 for a, c in zip(main, main[1:]):
     n = int(math.dist(a, c) / 10) + 1
@@ -374,12 +392,13 @@ def fence_line(p, kind):
         L = math.dist(a, c)
         for i in range(int(L // 3)):
             x, z = a[0] + (c[0] - a[0]) * (i + .5) * 3 / L, a[1] + (c[1] - a[1]) * (i + .5) * 3 / L
+            if kind == 2 and any(abs(x - g[0]) < 4.2 and abs(z - g[1]) < 4.2 and math.dist((x, z), g[:2]) < 4.2 for g in places['school']['gates']): continue   # the gate
             put(x, z, 'f', [round(x, 1), round(z, 1), round(-math.atan2(c[1] - a[1], c[0] - a[0]), 2), kind]); fences += 1
 for e in EXTRA:
     b = e.get('tags', {}).get('barrier')
     if b and e['type'] == 'way': fence_line(outline(e), 0 if b in ('fence', 'hedge') else 1)
 for k, poly, _ in grounds:
-    if k in (SCHOOL, KINDER): fence_line(poly + poly[:1], 0)
+    if k in (SCHOOL, KINDER): fence_line(poly + poly[:1], 2 if k == SCHOOL else 0)
 # ---- landmarks seen from far away ----
 marks = {'crane': [], 'chimney': [], 'tank': [], 'silo': [], 'lighthouse': [], 'art': [], 'monument': [], 'ruins': []}
 done = set()
@@ -389,6 +408,7 @@ for e in E + EXTRA:
     if not k: k = 'art' if t.get('tourism') == 'artwork' else 'monument' if t.get('historic') in ('memorial', 'monument') else 'ruins' if t.get('historic') in ('ruins', 'archaeological_site') else None
     if not k or (e['type'], e.get('id')) in done: continue
     done.add((e['type'], e.get('id')))
+    if e.get('id') == 238402362: continue   # the fortress has its own model
     p = [P(e)] if e['type'] == 'node' else outline(e) if e['type'] == 'way' else [P(g) for m in e.get('members', []) for g in (m.get('geometry') or []) if g]
     if not p: continue
     c = centre(p)
@@ -419,7 +439,7 @@ for rel in json.load(open(CACHE + '/routes.json', encoding='utf-8'))['elements']
         side = 0 if d * sign > 0 else 1
         if rid not in lists[side]: lists[side].append(rid)
 def of_kind(k): return [v for kind, x, z in points if kind == k for v in (x, z)]
-data = {'places': places, 'marks': marks, 'bus': bus, 'routes': route_refs, 'signals': of_kind('traffic_signals'), 'crossings': of_kind('crossing'), 'stops': of_kind('bus_stop'), 'origin': [LAT0, LON0], 'bounds': [x0, z0, x1, z1], 'step': STEP, 'tile': TILE,
+data = {'rounds': rounds, 'medians': medians, 'places': places, 'marks': marks, 'bus': bus, 'routes': route_refs, 'signals': of_kind('traffic_signals'), 'crossings': of_kind('crossing'), 'stops': of_kind('bus_stop'), 'origin': [LAT0, LON0], 'bounds': [x0, z0, x1, z1], 'step': STEP, 'tile': TILE,
         'terrain': base64.b64encode(heights.tobytes()).decode(),
         'boundary': [flat(simp(r, 5)) for r in boundary], 'coast': flat(main),
         'roads': [[w, n, f, flat(p)] for w, n, f, p in roads],

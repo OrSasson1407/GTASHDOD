@@ -8,12 +8,29 @@ waters = [a[1] for a in areas if a[0] == 'water']
 def wet(x, z): return inside(x, z, sea) or any(inside(x, z, p) for p in waters)
 def near_line(x, z, pts, d):
     for a, c in zip(pts, pts[1:]):
+        if (a[0] - x > d and c[0] - x > d) or (x - a[0] > d and x - c[0] > d) or (a[1] - z > d and c[1] - z > d) or (z - a[1] > d and z - c[1] > d): continue   # cannot be close
         dx, dz = c[0] - a[0], c[1] - a[1]
         t = max(0, min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz or 1)))
         if math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < d: return True
     return False
-def on_road(x, z, m=1): return any(near_line(x, z, r[3], r[0] / 2 + m) for r in roads if abs(r[3][0][0] - x) < 1500)
-def built(x, z, m=3): return any(abs(b['c'][0] - x) < 150 and abs(b['c'][1] - z) < 150 and (inside(x, z, b['p']) or near_line(x, z, b['p'] + b['p'][:1], m)) for b in blds)
+# both lookups use a 40 m grid, so a check only visits what is nearby
+RG, BG = {}, {}
+def fill(grid, a, c, item):
+    for i in range(int(min(a[0], c[0]) // 40), int(max(a[0], c[0]) // 40) + 1):
+        for j in range(int(min(a[1], c[1]) // 40), int(max(a[1], c[1]) // 40) + 1): grid.setdefault((i, j), []).append(item)
+def close_by(grid, x, z, m):
+    return (it for i in range(int((x - m) // 40), int((x + m) // 40) + 1) for j in range(int((z - m) // 40), int((z + m) // 40) + 1) for it in grid.get((i, j), ()))
+def on_road(x, z, m=1):
+    if not RG:
+        for r in roads:
+            for a, c in zip(r[3], r[3][1:]): fill(RG, a, c, (r, (a, c)))
+    return any(near_line(x, z, s, r[0] / 2 + m) for r, s in close_by(RG, x, z, 8 + m))
+def built(x, z, m=3):
+    if not BG:
+        for b in blds:
+            xs, zs = [q[0] for q in b['p']], [q[1] for q in b['p']]
+            fill(BG, (min(xs), min(zs)), (max(xs), max(zs)), b)
+    return any(inside(x, z, b['p']) or near_line(x, z, b['p'] + b['p'][:1], m) for b in close_by(BG, x, z, m))
 def free(x, z, m=3): return not wet(x, z) and not on_road(x, z) and not built(x, z, m)
 def r1(v): return round(v, 1)
 def scatter(centre_, radius, count, gap, ok):
@@ -42,6 +59,55 @@ if campus:
         lots = [centre(a[1]) for a in areas if a[0] == 'parking' and math.dist(centre(a[1]), main_['c']) < 320]
         lot = min(lots, key=lambda q: math.dist(q, main_['c'])) if lots else (main_['c'][0] - 100, main_['c'][1])
         places['hospitalFront'] = [r1(lot[0] - main_['c'][0]), r1(lot[1] - main_['c'][1])]
+# Kirya arena with Makif 7 high school, Yud-Alef stadium and the new Ashdod stadium: real outlines, modelled in stadiums.js
+flats = []   # (outline, margin): the ground under these is levelled
+def take(i):
+    b = next((b for b in blds if b['id'] == i), None)
+    if not b: print('MISSING outline', i); return None
+    blds.remove(b); return b
+for key_, i in (('arena', 167172676), ('arenaHall', 167173066), ('makif', 167172672), ('makifSmall', 167172685),
+                ('yaWest', 543577947), ('yaEast1', 543861525), ('yaEast2', 543861527), ('yaEast3', 543861526), ('yaSouth', 543861457)):
+    b = take(i)
+    if b: places[key_] = flatp(b['p'])
+b = take(16492467 * 10)
+if b: places['newStadium'], places['newStadiumHole'] = flatp(b['p']), flatp(b['holes'][0]); flats.append((b['p'], 34))
+for key_, i in (('yaPitch', 100621785), ('newPitch', 1215699413)):
+    p = [P(g) for g in way(i)['geometry']][:-1]
+    places[key_] = flatp(p)
+    c_ = centre(p)
+    areas[:] = [a for a in areas if not (a[0] == 'pitch' and math.dist(centre(a[1]), c_) < 3)]   # drawn with stripes and lines instead
+    if key_ == 'yaPitch': flats.append((p, 36))
+yard = way(167172688)
+if yard:
+    places['makifYard'] = flatp([P(g) for g in yard['geometry']][:-1])
+    grounds[:] = [q for q in grounds if q[2] != names_of(yard['tags'])]   # its fence is blue, see stadiums.js
+exec(open(__file__.replace('build.py', 'beach.py'), encoding='utf-8').read())
+exec(open(__file__.replace('build.py', 'hotels.py'), encoding='utf-8').read())
+exec(open(__file__.replace('build.py', 'promenade.py'), encoding='utf-8').read())
+exec(open(__file__.replace('build.py', 'public.py'), encoding='utf-8').read())
+exec(open(__file__.replace('build.py', 'metzuda.py'), encoding='utf-8').read())
+exec(open(__file__.replace('build.py', 'yz.py'), encoding='utf-8').read())
+# paved surroundings, and the small sheds and booths inside them (they are not houses)
+def grown(p, west, east, north, south):   # pitch corners NW, SW, SE, NE pushed outwards
+    nw, sw, se, ne = p
+    def u_(a, b): L = math.dist(a, b); return (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    e_, n_ = u_(sw, se), u_(sw, nw)
+    m_ = lambda q, a, b: (round(q[0] + e_[0] * a + n_[0] * b, 1), round(q[1] + e_[1] * a + n_[1] * b, 1))
+    return [m_(nw, -west, north), m_(sw, -west, -south), m_(se, east, -south), m_(ne, east, north)]
+unflat = lambda a: list(zip(a[::2], a[1::2]))
+paved = []
+if yard: paved.append(unflat(places['makifYard']))
+if places.get('yaPitch'): paved.append(grown(unflat(places['yaPitch']), 25, 21, 21, 18))
+sheds = []
+for q in paved:
+    for b in [b for b in blds if b['id'] >= 9000000000 and inside(*centre(b['p']), q)]:
+        blds.remove(b); sheds.append(flatp(b['p']))
+places['sheds'] = sheds
+print('sheds', len(sheds))
+if places.get('newStadium'):
+    o_ = unflat(places['newStadium']); c_ = centre(o_)
+    paved.append([(round(c_[0] + (x - c_[0]) * 1.2, 1), round(c_[1] + (z - c_[1]) * 1.2, 1)) for x, z in o_])
+for q in paved: areas.append(['plaza', q, []])
 # City centre (Ma'ar): each building styled by what Street View shows there (looked at, nothing copied)
 MAAR = {96648420: (15, 18, 'קניון סיטי'), 101976162: (16, 17, 'קניון סימול'), 189740365: (16, 11, 'גן העיר'),
         98483724: (17, 13, 'מרכז הקריה'), 189732282: (17, 13, 'מרכז קיי'), 98483628: (17, 9, 'בניין יוניטרייד'),
@@ -73,29 +139,14 @@ for l in lanes:
                     if not on_road(x, z, gap if out is walls else -.4) and not built(x, z, .3) and not (out is walls and len(out) % 9 == 8): out.append([r1(x), r1(z), ry, int(sg > 0)])
                     elif out is walls: out.append(None)
 places['naftali'] = {'walls': [w for w in walls if w], 'curbs': curbs}
-# Moshe Dayan avenue, as seen in the Mapillary photos (Apr 2026): tall cream towers with balconies on the west side.
-# Only the tall buildings change; low houses keep their white plaster and flat roofs.
-dayan = [[P(g) for g in e['geometry']] for e in ALL if e['type'] == 'way' and e.get('tags', {}).get('name') in ('שדרות משה דיין', 'משה דיין') and e.get('geometry')]
-def dayan_d(q):
-    return min((math.dist(q, (a[0] + (c[0] - a[0]) * i / 10, a[1] + (c[1] - a[1]) * i / 10)) for l in dayan for a, c in zip(l, l[1:]) for i in range(11)), default=1e9)
-dayan_n = 0
+# Yitzhak Rabin boulevard, as seen in the Mapillary photos (Apr 2026): tall cream towers with balconies.
+rabin = [[P(g) for g in e['geometry']] for e in ALL if e['type'] == 'way' and 'יצחק רבין' in e.get('tags', {}).get('name', '') and e['tags'].get('highway') and e.get('geometry')]
+def rabin_d(q):
+    return min((math.dist(q, (a[0] + (c[0] - a[0]) * i / 10, a[1] + (c[1] - a[1]) * i / 10)) for l in rabin for a, c in zip(l, l[1:]) for i in range(11)), default=1e9)
+rabin_n = 0
 for b in blds:
-    if b['cat'] in (0, 1, 14) and b['h'] >= 18 and dayan_d(b['c']) < 45:
-        b['cat'] = 14; dayan_n += 1
-# Moshe Dayan: a row of trees on both sides, as the photos show (ficus-like, dense crowns), kerb-side, 12 m apart.
-tree_n = 0
-for l in dayan:
-    for a_, c_ in zip(l, l[1:]):
-        L = math.dist(a_, c_)
-        if L < 2: continue
-        ux, uz = (c_[0] - a_[0]) / L, (c_[1] - a_[1]) / L
-        for i in range(int(L // 12)):
-            for sg in (1, -1):
-                x = a_[0] + ux * (i + .5) * 12 - uz * 7.5 * sg
-                z = a_[1] + uz * (i + .5) * 12 + ux * 7.5 * sg
-                if free(x, z, 2.5): points.append(['tree', r1(x), r1(z)]); tree_n += 1
-print('moshe dayan trees', tree_n)
-print('moshe dayan towers', dayan_n, 'axis pieces', len(dayan))
+    if b['cat'] in (0, 1, 14) and b['h'] >= 18 and rabin_d(b['c']) < 45: b['cat'] = 14; rabin_n += 1
+print('rabin towers', rabin_n, 'pieces', len(rabin))
 # BIG Fashion: everything standing inside the mapped retail ground
 big = way(634134015)
 if big:
@@ -103,9 +154,9 @@ if big:
     for b in blds:
         if inside(b['c'][0], b['c'][1], poly): b['cat'] = 13
     c = centre(poly)
-    places['bigSign'] = flatp([c])
-    places['bigPalms'] = flatp(scatter(c, 130, 60, 9, lambda x, z: inside(x, z, poly) and free(x, z, 2.5)))
-    places['bigSails'] = flatp(scatter(c, 110, 8, 26, lambda x, z: inside(x, z, poly) and free(x, z, 9)))
+    # signs, trees and paving of BIG: see public.py
+    if 0: places['bigPalms'] = flatp(scatter(c, 130, 60, 9, lambda x, z: inside(x, z, poly) and free(x, z, 2.5)))
+    if 0: places['bigSails'] = flatp(scatter(c, 110, 8, 26, lambda x, z: inside(x, z, poly) and free(x, z, 9)))
 
 # the marina clubhouse is a low pavilion
 for b in blds:
@@ -159,13 +210,14 @@ def beach_spots(spot, span, step, inland):
             q = (x + inland, z)
             if math.dist(q, spot) < span and (not last or math.dist(q, last) > step) and free(*q): out.append(q); last = q
     return out
-places['gazebos'] = flatp(max((beach_spots(yam, 750, 30, d) for d in (-12, -6, 6, 10, 18, 24, 34)), key=len))
-places['towers'] = flatp(beach_spots(yam, 600, 190, 14))
+# shelters and lifeguard stations now stand at their real places, see beach.py
 parks = [a[1] for a in areas if a[0] == 'park']
 grass = lambda x, z: any(inside(x, z, p) for p in parks) and free(x, z, 6)
 shade = scatter(yam, 260, 26, 16, grass)
 places['sails'] = flatp(shade[:8]); places['pergolas'] = flatp(shade[8:18])
 places['yamPalms'] = flatp(scatter(yam, 300, 90, 7, lambda x, z: free(x, z, 2.5)))
+_y, _sq = places['yamPalms'], [centre(list(zip(places[k_][::2], places[k_][1::2]))) for k_ in SQ]
+places['yamPalms'] = [v for i in range(0, len(_y), 2) if all(math.dist(_y[i:i + 2], c_) >= 70 for c_ in _sq) for v in _y[i:i + 2]]   # none on the sculpture squares
 
 # city hall square: flags are on the building, the fountain stands in front of it
 if 'hall' in places:
@@ -220,3 +272,4 @@ rnd.shuffle(reeds)
 places['reeds'] = flatp(reeds[:700])
 if best: places['footbridge'] = [r1(best[1]), r1(best[2]), best[3], r1(best[4])]
 places['dunes'] = flatp([q for a in areas if a[0] == 'sand' and len(a[1]) > 3 for q in scatter(centre(a[1]), 160, 14, 6, lambda x, z: inside(x, z, a[1]) and free(x, z, 1.5))][:900])
+exec(open(__file__.replace('build.py', 'gates.py'), encoding='utf-8').read())

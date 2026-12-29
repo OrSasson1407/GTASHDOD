@@ -13,7 +13,7 @@
   many(merge([
     ...[-9, 9].flatMap(x => [-7, 7].map(z => [B(1.4, 34, 1.4), 0x2f6fb5, x, 17, z])),
     [B(20, 2.5, 16), 0x2f6fb5, 0, 34], [B(52, 2, 3), 0xe8c13a, -16, 37], [B(7, 5, 7), 0xe8e8e4, 6, 39], [B(1.2, 16, 1.2), 0x2f6fb5, 2, 44]
-  ]), triples(M_.crane), () => {});
+  ]), (M.places || {}).port ? [] : triples(M_.crane), () => {});   // gates.js has its own cranes
   // power station and industry chimneys, banded red and white at the top
   many(merge([[Cy(3.4, 5.6, 120, 16), 0xc9c4ba, 0, 60], ...[0, 1, 2, 3].map(i => [Cy(3.45 + i * .06, 3.51 + i * .06, 5, 16), i % 2 ? 0xe8e8e4 : 0xc0392b, 0, 117.5 - i * 5])]),
     triples(M_.chimney), (d, p) => d.scale.setScalar(p.r > 3 ? 1.1 : .9));
@@ -35,8 +35,8 @@
   // street sculptures: a plinth with an abstract shape, a different colour each
   const art = [0xd9363e, 0x1d6fd1, 0xf2c012, 0x2a9d8f];
   art.forEach((colour, k) => many(merge([[B(1.6, 1, 1.6), 0xb9b2a4, 0, .5], [new THREE.TorusGeometry(1.1, .28, 8, 20), colour, 0, 2.4, 0, .6], [new THREE.IcosahedronGeometry(.55, 0), colour, .2, 3.6]]),
-    triples(M_.art).filter((p, i) => i % art.length === k), (d, p, i) => d.rotation.y = i * 1.7));
-  many(merge([[B(2.6, .5, 2.6), 0x9b958a, 0, .25], [B(.9, 4.2, .5), 0xd8d2c4, 0, 2.6], [B(1.6, .9, .12), 0x2a2c2e, 0, 1.4, .32]]), triples(M_.monument), () => {});
+    triples(M_.art).filter(p => !((M.places || {}).own || []).some(q => Math.hypot(q[0] - p.x, q[1] - p.z) < q[2])).filter((p, i) => i % art.length === k), (d, p, i) => d.rotation.y = i * 1.7));
+  many(merge([[B(2.6, .5, 2.6), 0x9b958a, 0, .25], [B(.9, 4.2, .5), 0xd8d2c4, 0, 2.6], [B(1.6, .9, .12), 0x2a2c2e, 0, 1.4, .32]]), triples(M_.monument).filter(p => !((M.places || {}).own || []).some(q => Math.hypot(q[0] - p.x, q[1] - p.z) < q[2])), () => {});
   // ancient walls (Ashdod-Yam fortress): broken stone courses of uneven height
   const stones = [];
   for (const f of M_.ruins || []) for (let i = 0; i + 3 < f.length; i += 2) {

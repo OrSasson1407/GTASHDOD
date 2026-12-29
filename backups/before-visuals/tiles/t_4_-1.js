@@ -1,0 +1,1 @@
+TILE("4_-1",{"b":[],"p":[["traffic_signals",1616.2,-21.2],["crossing",1612.3,-37.5],["crossing",1629.6,-40.9],["traffic_signals",1630.7,-35.9],["crossing",1637.2,-37.1]]});

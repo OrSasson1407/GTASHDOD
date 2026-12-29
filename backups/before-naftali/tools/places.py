@@ -1,0 +1,177 @@
+# Named places of Ashdod that are drawn individually (positions from OpenStreetMap). Executed by build.py.
+import random
+rnd = random.Random(7)
+def ll(lat, lon): return P({'lat': lat, 'lon': lon})
+ALL = E + EXTRA
+def way(i): return next((e for e in ALL if e['type'] == 'way' and e.get('id') == i), None)
+waters = [a[1] for a in areas if a[0] == 'water']
+def wet(x, z): return inside(x, z, sea) or any(inside(x, z, p) for p in waters)
+def near_line(x, z, pts, d):
+    for a, c in zip(pts, pts[1:]):
+        dx, dz = c[0] - a[0], c[1] - a[1]
+        t = max(0, min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz or 1)))
+        if math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < d: return True
+    return False
+def on_road(x, z, m=1): return any(near_line(x, z, r[3], r[0] / 2 + m) for r in roads if abs(r[3][0][0] - x) < 1500)
+def built(x, z, m=3): return any(abs(b['c'][0] - x) < 150 and abs(b['c'][1] - z) < 150 and (inside(x, z, b['p']) or near_line(x, z, b['p'] + b['p'][:1], m)) for b in blds)
+def free(x, z, m=3): return not wet(x, z) and not on_road(x, z) and not built(x, z, m)
+def r1(v): return round(v, 1)
+def scatter(centre_, radius, count, gap, ok):
+    got, tries = [], 0
+    while len(got) < count and tries < count * 60:
+        tries += 1
+        x, z = centre_[0] + rnd.uniform(-radius, radius), centre_[1] + rnd.uniform(-radius, radius)
+        if all(math.dist((x, z), q) > gap for q in got) and ok(x, z): got.append((x, z))
+    return got
+def flatp(l): return [r1(v) for q in l for v in q]
+places = {}
+
+# the theatre and the city hall keep their real outlines but get their own architecture
+for name, wid in (('theatre', 98483037), ('hall', 348041566)):
+    b = next((b for b in blds if b['id'] == wid), None)
+    if b: blds.remove(b); places[name] = flatp(b['p'])
+# Assuta Ashdod hospital: the main building is modelled from photos, the other campus buildings share its stone
+campus = way(345700053)
+if campus:
+    ground_ = [P(g) for g in campus['geometry']]
+    main_ = next((b for b in blds if b['id'] == 532920578), None)
+    for b in blds:
+        if b is not main_ and inside(b['c'][0], b['c'][1], ground_): b['cat'], b['h'] = 10, max(b['h'], 21.0)
+    if main_:
+        blds.remove(main_); places['hospital'] = flatp(main_['p'])
+        lots = [centre(a[1]) for a in areas if a[0] == 'parking' and math.dist(centre(a[1]), main_['c']) < 320]
+        lot = min(lots, key=lambda q: math.dist(q, main_['c'])) if lots else (main_['c'][0] - 100, main_['c'][1])
+        places['hospitalFront'] = [r1(lot[0] - main_['c'][0]), r1(lot[1] - main_['c'][1])]
+# City centre (Ma'ar): each building styled by what Street View shows there (looked at, nothing copied)
+MAAR = {96648420: (15, 18, 'קניון סיטי'), 101976162: (16, 17, 'קניון סימול'), 189740365: (16, 11, 'גן העיר'),
+        98483724: (17, 13, 'מרכז הקריה'), 189732282: (17, 13, 'מרכז קיי'), 98483628: (17, 9, 'בניין יוניטרייד'),
+        98483002: (17, 19, None), 98483024: (17, 46, 'סי טאוור'), 189731596: (17, 13, None), 361968158: (17, 10, None)}
+for b in blds:
+    if b['id'] in MAAR:
+        cat_, h_, name_ = MAAR[b['id']]
+        b['cat'], b['h'] = cat_, h_
+        if name_: b['t'] = dict(b['t'], name=name_)
+# BIG Fashion: everything standing inside the mapped retail ground
+big = way(634134015)
+if big:
+    poly = [P(g) for g in big['geometry']]
+    for b in blds:
+        if inside(b['c'][0], b['c'][1], poly): b['cat'] = 13
+    c = centre(poly)
+    places['bigSign'] = flatp([c])
+    places['bigPalms'] = flatp(scatter(c, 130, 60, 9, lambda x, z: inside(x, z, poly) and free(x, z, 2.5)))
+    places['bigSails'] = flatp(scatter(c, 110, 8, 26, lambda x, z: inside(x, z, poly) and free(x, z, 9)))
+
+# the marina clubhouse is a low pavilion
+for b in blds:
+    if math.dist(b['c'], ll(31.79472, 34.62806)) < 250 and wet(b['c'][0] + 0, b['c'][1] + 45): b['h'] = min(b['h'], 9.0)
+# marina: boats moored on both sides of the real piers
+def moor(spot, radius, step, side, clear, long_only=0):
+    out = []
+    lines = [r[3] for r in roads if r[2] & 16] + [a[1] + a[1][:1] for a in areas if a[0] == 'pier']
+    for line in lines:
+        for a, c in zip(line, line[1:]):
+            L = math.dist(a, c)
+            if L < max(long_only, step): continue
+            tx, tz = (c[0] - a[0]) / L, (c[1] - a[1]) / L
+            for i in range(int(L // step)):
+                s = (i + .5) * step
+                for sg in (1, -1):
+                    x, z = a[0] + tx * s - tz * side * sg, a[1] + tz * s + tx * side * sg
+                    if math.dist((x, z), spot) > radius or not wet(x, z) or any(near_line(x, z, q, side - 1) for q in lines): continue
+                    if all(math.dist((x, z), (q[0], q[1])) > clear for q in out):
+                        out.append((x, z, math.atan2(-tz * sg, tx * sg) if side < 12 else math.atan2(tz, tx)))
+    return out
+boats = moor(ll(31.79472, 34.62806), 330, 5.2, 8, 4.6)
+places['boats'] = [r1(v) if i % 3 < 2 else round(v, 2) for q in boats for i, v in enumerate(q)]
+
+# port: moored ships and container stacks
+ships = moor(ll(31.83028, 34.64139), 1100, 120, 19, 130, 150)[:9]
+places['ships'] = [round(v, 2) for q in ships for v in q]
+boxes = []
+terms = [[P(g) for g in e['geometry']] for e in ALL if e.get('tags', {}).get('landuse') == 'container_terminal' and e.get('geometry')]
+for poly in terms:
+    xs, zs = [p[0] for p in poly], [p[1] for p in poly]
+    z = min(zs) + 10
+    while z < max(zs):
+        x = min(xs) + 10
+        while x < max(xs):
+            if rnd.random() < .6 and inside(x, z, poly) and free(x, z, 5) and free(x + 6, z, 3) and free(x - 6, z, 3):
+                boxes.append((x, z, rnd.randint(1, 4)))
+            x += 15
+        z += 9
+rnd.shuffle(boxes)
+places['containers'] = [v for q in boxes[:650] for v in (r1(q[0]), r1(q[1]), q[2])]
+
+# Ashdod Yam park: shelters and lifeguard towers on the beach, shade sails and pergolas in the park
+yam = ll(31.7925, 34.63417)
+def beach_spots(spot, span, step, inland):
+    out, last = [], None
+    for a, c in zip(main, main[1:]):
+        L = math.dist(a, c)
+        for i in range(int(L // 4) + 1):
+            x, z = a[0] + (c[0] - a[0]) * i * 4 / max(L, 4), a[1] + (c[1] - a[1]) * i * 4 / max(L, 4)
+            q = (x + inland, z)
+            if math.dist(q, spot) < span and (not last or math.dist(q, last) > step) and free(*q): out.append(q); last = q
+    return out
+places['gazebos'] = flatp(max((beach_spots(yam, 750, 30, d) for d in (-12, -6, 6, 10, 18, 24, 34)), key=len))
+places['towers'] = flatp(beach_spots(yam, 600, 190, 14))
+parks = [a[1] for a in areas if a[0] == 'park']
+grass = lambda x, z: any(inside(x, z, p) for p in parks) and free(x, z, 6)
+shade = scatter(yam, 260, 26, 16, grass)
+places['sails'] = flatp(shade[:8]); places['pergolas'] = flatp(shade[8:18])
+places['yamPalms'] = flatp(scatter(yam, 300, 90, 7, lambda x, z: free(x, z, 2.5)))
+
+# city hall square: flags are on the building, the fountain stands in front of it
+if 'hall' in places:
+    c = centre(list(zip(places['hall'][::2], places['hall'][1::2])))
+    spot = next((q for d in range(38, 90, 4) for q in [(c[0] - d, c[1]), (c[0] - d, c[1] + 18), (c[0] - d, c[1] - 18), (c[0], c[1] + d), (c[0], c[1] - d)] if all(free(q[0] + i, q[1] + j, 1) for i in (-9, 0, 9) for j in (-9, 0, 9))), None)
+    if spot:
+        places['fountain'] = flatp([spot])
+        places['hallPalms'] = flatp(scatter(spot, 45, 26, 8, lambda x, z: math.dist((x, z), spot) > 15 and free(x, z, 2.5)))
+
+# the palm avenue along Menachem Begin boulevard in the city centre
+a_, c_ = ll(31.7955, 34.6345), ll(31.7870, 34.6430)
+avenue = []
+for r in roads:
+    if 'בגין' not in r[1]: continue
+    for p, q in zip(r[3], r[3][1:]):
+        L = math.dist(p, q)
+        for i in range(int(L // 11)):
+            for sg in (1, -1):
+                off = (r[0] / 2 + 2.2) * sg
+                x = p[0] + (q[0] - p[0]) * (i + .5) * 11 / L - (q[1] - p[1]) / L * off
+                z = p[1] + (q[1] - p[1]) * (i + .5) * 11 / L + (q[0] - p[0]) / L * off
+                if a_[0] < x < c_[0] and a_[1] < z < c_[1] and all(math.dist((x, z), k) > 7 for k in avenue) and free(x, z, 1): avenue.append((x, z))
+places['maarPalms'] = flatp(avenue)
+
+# Lachish park: reeds along both banks and a wooden footbridge
+river = [[P(g) for g in e['geometry']] for e in ALL if e.get('tags', {}).get('waterway') == 'river' and e.get('geometry')]
+lk = ll(31.81694, 34.64972)
+reeds, best = [], None
+for line in river:
+    for a, c in zip(line, line[1:]):
+        L = math.dist(a, c)
+        if L < 1: continue
+        tx, tz = (c[0] - a[0]) / L, (c[1] - a[1]) / L
+        for i in range(int(L // 3) + 1):
+            x, z = a[0] + tx * i * 3, a[1] + tz * i * 3
+            if math.dist((x, z), lk) > 900: continue
+            half = []
+            for sg in (1, -1):
+                d = 1
+                while d < 40 and wet(x - tz * d * sg, z + tx * d * sg): d += 1
+                half.append(d)
+                if d < 40:
+                    for _ in range(2):
+                        e = d + rnd.uniform(.3, 3)
+                        q = (x - tz * e * sg + rnd.uniform(-1, 1), z + tx * e * sg + rnd.uniform(-1, 1))
+                        if free(*q, 1): reeds.append(q)
+            w = sum(half)
+            if 6 < w < 60 and not on_road(x, z, 25) and (best is None or math.dist((x, z), lk) < best[0]):
+                off = (half[0] - half[1]) / 2
+                best = (math.dist((x, z), lk), x - tz * off, z + tx * off, round(math.atan2(tx, -tz), 2), w + 8)
+rnd.shuffle(reeds)
+places['reeds'] = flatp(reeds[:700])
+if best: places['footbridge'] = [r1(best[1]), r1(best[2]), best[3], r1(best[4])]
+places['dunes'] = flatp([q for a in areas if a[0] == 'sand' and len(a[1]) > 3 for q in scatter(centre(a[1]), 160, 14, 6, lambda x, z: inside(x, z, a[1]) and free(x, z, 1.5))][:900])

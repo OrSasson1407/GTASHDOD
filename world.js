@@ -9,6 +9,7 @@ const pairs = f => { const o = []; for (let i = 0; i < f.length; i += 2) o.push(
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
+renderer.debug.checkShaderErrors = false; // asking the GPU for each shader's log stalls loading for seconds
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = .82;
@@ -71,11 +72,14 @@ function normalFrom(height, strength) {
   const w = height.width, h = height.height;
   const src = height.getContext('2d').getImageData(0, 0, w, h).data;
   const out = canvas(w, h), g = out.getContext('2d'), img = g.createImageData(w, h);
-  const at = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const dx = (at(x - 1, y) - at(x + 1, y)) * strength, dy = (at(x, y + 1) - at(x, y - 1)) * strength;
-    const L = Math.hypot(dx, dy, 1), i = (y * w + x) * 4;
-    img.data[i] = (dx / L * .5 + .5) * 255; img.data[i + 1] = (dy / L * .5 + .5) * 255; img.data[i + 2] = (1 / L * .5 + .5) * 255; img.data[i + 3] = 255;
+  const d = img.data, k = strength / 255; // runs over millions of pixels at load: no closures or Math.hypot here
+  for (let y = 0; y < h; y++) {
+    const row = y * w, up = (y ? y - 1 : h - 1) * w, down = (y < h - 1 ? y + 1 : 0) * w;
+    for (let x = 0; x < w; x++) {
+      const dx = (src[(row + (x ? x - 1 : w - 1)) * 4] - src[(row + (x < w - 1 ? x + 1 : 0)) * 4]) * k, dy = (src[(down + x) * 4] - src[(up + x) * 4]) * k;
+      const L = Math.sqrt(dx * dx + dy * dy + 1), i = (row + x) * 4;
+      d[i] = (dx / L * .5 + .5) * 255; d[i + 1] = (dy / L * .5 + .5) * 255; d[i + 2] = (1 / L * .5 + .5) * 255; d[i + 3] = 255;
+    }
   }
   g.putImageData(img, 0, 0);
   return out;
@@ -734,10 +738,10 @@ function setQuality(q) {
 }
 setQuality(quality);
 
-function updateWorld(dt, p) {
+function updateWorld(dt, p, budget) {
   updateLighting(dt, p);
   MAT.water.normalMap.offset.x += dt * .025; MAT.water.normalMap.offset.y += dt * .015;
-  updateStreaming(p);
+  updateStreaming(p, budget);
   updateDetails(dt);
   for (const t of loaded.values()) for (const s of t.signs) {
     const near = Math.hypot(s.x - p.x, s.z - p.z) < (s.street ? 90 : 220);

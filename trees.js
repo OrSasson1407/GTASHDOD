@@ -12,7 +12,7 @@
   function filled(d, w, h, flip) {
     const s = [0, 0, 0]; let n = 0;
     for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { n++; for (let j = 0; j < 3; j++) s[j] += d[i + j]; }
-    const o = new Uint8Array(d.length); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, q = ((flip ? h - 1 - y : y) * w + x) * 4, a = d[i + 3]; for (let j = 0; j < 3; j++) o[q + j] = a > 60 ? d[i + j] : s[j] / n; o[q + 3] = a; }
+    const o = new Uint8Array(d.length), r = s[0] / n, g = s[1] / n, b = s[2] / n; for (let y = 0; y < h; y++) { let i = y * w * 4, q = (flip ? h - 1 - y : y) * w * 4; for (let x = 0; x < w; x++, i += 4, q += 4) { const a = d[i + 3]; if (a > 60) { o[q] = d[i]; o[q + 1] = d[i + 1]; o[q + 2] = d[i + 2]; } else { o[q] = r; o[q + 1] = g; o[q + 2] = b; } o[q + 3] = a; } }
     const t = new THREE.DataTexture(o, w, h, THREE.RGBAFormat); t.encoding = THREE.sRGBEncoding; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t;
   }
   function leafMat(t, cut = .42) {

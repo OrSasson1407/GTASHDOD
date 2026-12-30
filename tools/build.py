@@ -464,3 +464,4 @@ print('oneway', sum(1 for r in roads if r[2] & 1), 'bridge', sum(1 for r in road
 land = [v / 10 for v in heights if v > 0]
 print('terrain %dx%d  max %.1f m  mean %.1f m' % (nx, nz, max(land), sum(land) / len(land)))
 print('boundary rings', len(boundary), 'bounds', x0, z0, x1, z1, 'tiles with data', len(tiles), 'hoods', len(hoods), [h[0] for h in hoods])
+import subprocess; subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'centers.py'), OUT], check=True)   # K Towers, City Mall, Safra park quarter

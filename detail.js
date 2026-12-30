@@ -81,19 +81,22 @@ const GLASS_TINTS = [0xffffff, 0x9fd8ff, 0xbfe8d0, 0xd8c4a0, 0xb9c2d8].map(lin);
 const PROP = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: .05, envMap: ENV.day, side: THREE.DoubleSide });
 MAT.prop = PROP; // follows the day/night environment
 function merge(parts) {
-  const pos = [], nor = [], col = [];
-  for (const [geo, hex, x = 0, y = 0, z = 0, ry = 0, rx = 0] of parts) {
+  const made = parts.map(([geo, hex, x = 0, y = 0, z = 0, ry = 0, rx = 0]) => {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     g.rotateX(rx); g.rotateY(ry); g.translate(x, y, z);
-    const c = lin(hex);
-    for (const v of g.attributes.position.array) pos.push(v);
-    for (const v of g.attributes.normal.array) nor.push(v);
-    for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b);
+    return [g.attributes, lin(hex)];
+  });
+  const size = made.reduce((n, [a]) => n + a.position.array.length, 0);
+  const pos = new Float32Array(size), nor = new Float32Array(size), col = new Float32Array(size);
+  let at = 0;
+  for (const [a, c] of made) {
+    pos.set(a.position.array, at); nor.set(a.normal.array, at);
+    for (const end = at + a.position.array.length; at < end; at += 3) { col[at] = c.r; col[at + 1] = c.g; col[at + 2] = c.b; }
   }
   const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return out;
 }
 const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
@@ -181,7 +184,7 @@ function inPolygon(x, z, p) {
 const PUBLIC_FP = {}; // outlines drawn by public.js, by tile, so that trees and benches keep out of them
 { const S = M.places || {}, add = a => { const xs = a.filter((_, i) => i % 2 === 0), zs = a.filter((_, i) => i % 2), f = k => Math.floor(k / TILE_M);
   for (let i = f(Math.min(...xs)); i <= f(Math.max(...xs)); i++) for (let j = f(Math.min(...zs)); j <= f(Math.max(...zs)); j++) (PUBLIC_FP[i + '_' + j] || (PUBLIC_FP[i + '_' + j] = [])).push([0, a]); };
-  Object.values(S.pub || {}).forEach(add); (S.gen || []).forEach(q => add(q[3])); ((S.big || {}).b || []).forEach(q => q[0] && add(q[1])); (S.noTrees || []).forEach(([x, z, r]) => add([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r])); }
+  Object.values(S.pub || {}).forEach(add); Object.values((S.centers || {}).b || {}).forEach(add); (S.gen || []).forEach(q => add(q[3])); ((S.big || {}).b || []).forEach(q => q[0] && add(q[1])); (S.noTrees || []).forEach(([x, z, r]) => add([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r])); }
 function footprints(d, k) {
   return (d ? d.b : []).concat(PUBLIC_FP[k] || []).map(b => {
     const p = pairs(b[1]), xs = p.map(q => q[0]), zs = p.map(q => q[1]);

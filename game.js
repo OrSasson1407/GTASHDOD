@@ -475,7 +475,7 @@ renderer.setAnimationLoop(now => {
   if (started && !mapOpen && ready) step(dt); else place();
   const gas = axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown');
   updateVehicleLights([car], car, driving && (keys.Space || gas * car.v < -1));
-  updateCamera(dt); hud(dt); updateWorld(started && !mapOpen ? dt : 0, me()); trim(dt);
+  updateCamera(dt); hud(dt); updateWorld(started && !mapOpen ? dt : 0, me(), ready ? 7 : 40); trim(dt);
   renderer.render(scene, camera);
 });
 window.__game = { setTime, clockText, ready: () => worldReady(me()), stats: () => ({ triangles, calls: renderer.info.render.calls, drawn: renderer.info.render.triangles }), inSea, car, me, keys, step, teleport, action, state: () => ({ driving, mission, save }) };

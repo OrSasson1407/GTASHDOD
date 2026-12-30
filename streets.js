@@ -50,6 +50,7 @@ function roundIsland([x, z, r, name], lod) {
   }
   const sq = (M.places || {}).mifrasiyot;
   if (sq && Math.hypot(sq[0] - x, sq[1] - z) < 60) return; // the sails square has its own model, see beach.js
+  if ((((M.places || {}).centers || {}).islands || []).some(q => Math.hypot(q[0] - x, q[1] - z) < 4)) return; // planted by hand in centers.js
   const style = Math.floor(rnd(x, z) * 4), ring = (type, rad, count, s) => {
     for (let i = 0; i < count; i++) { const t = i / count * Math.PI * 2 + .3, px = x + Math.cos(t) * rad, pz = z + Math.sin(t) * rad; put(type, px, surfaceY(px, pz) + .38, pz, t * 3, s); }
   };
